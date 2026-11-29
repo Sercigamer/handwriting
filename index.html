@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Handschrift ist umgezogen</title>
+<meta name="theme-color" content="#0b0b0f">
+<meta name="robots" content="noindex">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px; background: #0b0b0f; color: #f1f1f5;
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .card { width: min(440px, 100%); background: #15161d; border: 1px solid rgba(255,255,255,.12); border-radius: 22px; padding: 28px 24px; text-align: center; }
+  h1 { font-size: 24px; margin: 0 0 8px; }
+  p { color: #8d8fa3; margin: 0 0 18px; }
+  .btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; border-radius: 12px; border: 0;
+    font-weight: 600; font-size: 15.5px; font-family: inherit; color: #fff; text-decoration: none; margin-top: 10px; cursor: pointer; }
+  .primary { background: linear-gradient(135deg, #9b8cff, #6f8dff 55%, #4fb3ff); }
+  .ghost { background: #1c1d26; border: 1px solid rgba(255,255,255,.12); }
+  .box { background: #1c1d26; border-radius: 14px; padding: 12px 14px; margin: 6px 0 4px; text-align: left; font-size: 14px; }
+  ol { text-align: left; color: #c9cad6; padding-left: 20px; margin: 16px 0 0; font-size: 14px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Handschrift ist umgezogen</h1>
+  <p>Die App hat eine neue Adresse.</p>
+  <div id="found" class="box" hidden></div>
+  <button class="btn ghost" id="exportBtn" hidden>Meine Buchstaben exportieren</button>
+  <a class="btn primary" href="https://handschrift.sercigeeked.workers.dev/">Zur neuen Adresse</a>
+  <ol id="steps" hidden>
+    <li>Hier „Meine Buchstaben exportieren“ tippen und die Datei sichern.</li>
+    <li>Die neue Adresse öffnen (auf dem iPad wieder „Zum Home-Bildschirm“).</li>
+    <li>Dort unter <b>Daten → Importieren</b> die Datei auswählen.</li>
+  </ol>
+</div>
+<script>
+(function () {
+  // Die Buchstaben der alten App liegen nur unter dieser Adresse im Browser. Hier als Datei mitnehmen.
+  function loadAll() {
+    return new Promise(function (resolve) {
+      if (!('indexedDB' in window)) return resolve({});
+      var req = indexedDB.open('handschrift', 1);
+      req.onupgradeneeded = function () { req.result.createObjectStore('glyphs'); };
+      req.onerror = function () { resolve({}); };
+      req.onsuccess = function () {
+        var out = {};
+        try {
+          var c = req.result.transaction('glyphs').objectStore('glyphs').openCursor();
+          c.onsuccess = function () {
+            var cur = c.result;
+            if (cur) { if (Array.isArray(cur.value) && cur.value.length) out[cur.key] = cur.value; cur.continue(); }
+            else resolve(out);
+          };
+          c.onerror = function () { resolve({}); };
+        } catch (e) { resolve({}); }
+      };
+    });
+  }
+  var custom = [], fallback = null;
+  try { custom = (JSON.parse(localStorage.getItem('handschrift.settings') || '{}').custom) || []; } catch (e) {}
+  try { fallback = JSON.parse(localStorage.getItem('handschrift.glyphs') || 'null'); } catch (e) {}
+
+  loadAll().then(function (glyphs) {
+    if (fallback) for (var k in fallback) if (!glyphs[k]) glyphs[k] = fallback[k];
+    var chars = Object.keys(glyphs).length, vars = 0;
+    for (var k2 in glyphs) vars += glyphs[k2].length;
+    if (!chars) return;
+    document.getElementById('found').hidden = false;
+    document.getElementById('found').textContent = 'Auf diesem Gerät liegen noch ' + chars + ' Zeichen mit ' + vars + ' Varianten. Nimm sie mit:';
+    document.getElementById('exportBtn').hidden = false;
+    document.getElementById('steps').hidden = false;
+    document.getElementById('exportBtn').onclick = function () {
+      var data = { app: 'handschrift', version: 1, exported: new Date().toISOString(), custom: custom, glyphs: glyphs };
+      var blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+      var name = 'meine-handschrift-' + new Date().toISOString().slice(0, 10) + '.json';
+      var file = null;
+      try { file = new File([blob], name, { type: 'application/json' }); } catch (e) {}
+      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (ios && file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file] }).catch(function () {});
+        return;
+      }
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+    };
+  });
+
+  // Ersetzt den Offline-Cache der alten App
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+})();
+</script>
+</body>
+</html>
